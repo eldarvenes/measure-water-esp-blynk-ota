@@ -6,3 +6,9 @@ data/config.json
 
 # Lokale notat - ikkje til GitHub
 STATUS.md
+
+# macOS-skrap
+.DS_Store
+
+# VS Code Local History (har eige nøsta .git) - aldri til hovudrepoet
+**/.history/

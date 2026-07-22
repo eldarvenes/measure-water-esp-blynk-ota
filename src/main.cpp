@@ -28,6 +28,8 @@ String cfgWifiSsid, cfgWifiPass, cfgBlynkToken;
 String cfgSmtpHost, cfgAuthorEmail, cfgAuthorPass, cfgRecip1, cfgRecip2;
 String cfgFirmwareUrl;
 String cfgHomeyUrl;             // Homey sky-webhook (tom = av)
+String cfgIngestUrl;            // AWS-server /api/ingest (tom = av)
+String cfgIngestKey;            // X-Api-Key for AWS-push
 int    cfgSmtpPort = 465;
 
 // ---------- pinnar ----------
@@ -58,6 +60,7 @@ void resetWarning(float level);
 void printDebug();
 void sendEmail(float msg, String textMsg);
 void sendHomey(float level, String textMsg);
+void pushToAws(float level);
 String urlEncode(const String& s);
 
 void setup() {
@@ -150,6 +153,8 @@ bool loadConfig() {
   cfgRecip2      = (const char*)(doc["recipient_email2"] | "");
   cfgFirmwareUrl = (const char*)(doc["firmware_url"]     | "");
   cfgHomeyUrl    = (const char*)(doc["homey_webhook_url"] | "");
+  cfgIngestUrl   = (const char*)(doc["ingest_url"] | "");
+  cfgIngestKey   = (const char*)(doc["ingest_key"] | "");
   Serial.println("config.json lasta OK");
   return true;
 }
@@ -195,6 +200,7 @@ void readAndSend() {
   Serial.print("Writing: ");
   Serial.println(sensorValue);
   Blynk.virtualWrite(VPIN_LEVEL, sensorValue);
+  pushToAws(sensorValue);   // i tillegg til Blynk: direkte til AWS-serveren
 
   // Mist WiFi? Prov a koble til igjen.
   if ((WiFi.RSSI() == 0) && (wifiMulti.run() != WL_CONNECTED)) {
@@ -335,4 +341,28 @@ void sendHomey(float level, String textMsg) {
   } else {
     Serial.println("Homey-webhook: begin() feila");
   }
+}
+
+// Push nivået direkte til AWS-serveren (/api/ingest, X-Api-Key). Kjem I TILLEGG
+// til Blynk — telefon-appen verkar som før. Vanleg HTTP (serveren er http:// på
+// port 3000). Feilar stille. Tom ingest_url/ingest_key i config.json = av.
+void pushToAws(float level) {
+  if (cfgIngestUrl.length() == 0 || cfgIngestKey.length() == 0) return;
+
+  WiFiClient client;
+  HTTPClient http;
+  if (!http.begin(client, cfgIngestUrl)) {
+    Serial.println("AWS-push: begin() feila");
+    return;
+  }
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("X-Api-Key", cfgIngestKey);
+  http.setTimeout(8000);
+
+  char lvl[16];
+  dtostrf(level, 0, 1, lvl);                  // liter med 1 desimal
+  String body = String("{\"values\":{\"v5\":") + lvl + "}}";
+  int code = http.POST(body);
+  Serial.printf("AWS-push: HTTP %d %s\n", code, body.c_str());
+  http.end();
 }

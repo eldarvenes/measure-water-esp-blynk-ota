@@ -9,5 +9,7 @@
   "recipient_email": "FYLL_INN",
   "recipient_email2": "FYLL_INN",
   "firmware_url": "https://github.com/eldarvenes/measure-water-esp-blynk-ota/releases/latest/download/firmware.bin",
-  "homey_webhook_url": "https://webhook.homey.app/DIN_HOMEY_ID/water_alert"
+  "homey_webhook_url": "https://webhook.homey.app/DIN_HOMEY_ID/water_alert",
+  "ingest_url": "http://3.138.86.141:3000/api/ingest",
+  "ingest_key": "FYLL_INN"
 }

@@ -1,8 +1,9 @@
 # measure-water-esp-blynk-ota
 
-Vasstank-overvaking på ein WeMos D1 mini (ESP8266): 4–20 mA trykksensor → 0–1000
-liter → Blynk. E-post- og Homey-varsel + relé (pumpevern) ved låge nivå. **Oppdatering på
-avstand via HTTP-pull OTA**, utløyst frå ein knapp i Blynk-appen.
+Vasstank-overvaking på ein WeMos D1 mini (ESP8266): 4–20 mA trykksensor → 0–2000
+liter (2 × 1000 L, felles nivå) → **Blynk + AWS-server** (`/api/ingest`). E-post- og
+Homey-varsel + relé (pumpevern) ved låge nivå. **Oppdatering på avstand via HTTP-pull
+OTA**, utløyst frå ein knapp i Blynk-appen.
 
 > Status: OTA-flyten (Blynk-knapp → GitHub-release → self-flash) er **verifisert
 > ende-til-ende** på ESP8266-maskinvare.
@@ -26,6 +27,9 @@ Kopier `config.json.example` → `data/config.json` (gitignorert) og fyll inn:
 - `homey_webhook_url` — valfritt; Homey sky-webhook (Flow → NÅR: Logikk
   «webhook event mottatt» → kopier ⓘ-URL-en). Tomt = av. Eininga legg sjølv
   på `?tag=<melding>`, t.d. `Vanntanknivaa er lavt (1540 L)`.
+- `ingest_url` / `ingest_key` — valfritt; push nivået direkte til AWS-serveren
+  (`POST /api/ingest` med `X-Api-Key`). Tomt = av. Kjem i TILLEGG til Blynk (som då
+  berre er for telefon-appen). Nivået sendast som pin `v5` kvart 60. s.
 - `firmware_url` — peikar på «latest release» i dette repoet
 
 `include/config.h` har berre `BLYNK_TEMPLATE_ID`/`NAME` (kompileringskrav, ikkje
