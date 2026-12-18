@@ -18,7 +18,7 @@
 #include <ESP8266HTTPClient.h>
 
 #define DEVICE      "ESP8266"
-#define FW_VERSION  "2026-06-26.3"   // bump for kvar release - berre for logging
+#define FW_VERSION  "2026-12-18.2"   // bump for kvar release - berre for logging
 
 #define VPIN_LEVEL  V5               // nivaverdi (liter) -> Blynk
 #define VPIN_OTA    V10              // knapp i Blynk-appen som utloyser OTA
@@ -343,26 +343,59 @@ void sendHomey(float level, String textMsg) {
   }
 }
 
-// Push nivået direkte til AWS-serveren (/api/ingest, X-Api-Key). Kjem I TILLEGG
-// til Blynk — telefon-appen verkar som før. Vanleg HTTP (serveren er http:// på
-// port 3000). Feilar stille. Tom ingest_url/ingest_key i config.json = av.
-void pushToAws(float level) {
-  if (cfgIngestUrl.length() == 0 || cfgIngestKey.length() == 0) return;
+// Push nivået til mottaka (/api/ingest, X-Api-Key). Kjem I TILLEGG til Blynk —
+// telefon-appen verkar som før. To mottak medan flyttinga frå AWS pågår:
+//   1) ingest_url frå config.json (den gamle AWS-serveren, vanleg HTTP på port 3000)
+//   2) INGEST_URL_NY (Cloudflare, HTTPS) — same nøkkel (ingest_key)
+// Feilar stille. Tom ingest_key i config.json = av. Når AWS-serveren er slått av,
+// gir eininga opp det gamle mottaket etter GAMMAL_FEIL_GRENSE feil på rad (til neste
+// omstart), så ho ikkje heng 8 sekund kvart minutt på ei adresse som ikkje finst.
+#define INGEST_URL_NY "https://maaling.heimelab.com/api/ingest"
+#define GAMMAL_FEIL_GRENSE 10
+#define NY_PUSH_VENT_MS 180000UL
+int gammalFeil = 0;
 
-  WiFiClient client;
+static int postIngest(WiFiClient& client, const String& url, const String& body) {
   HTTPClient http;
-  if (!http.begin(client, cfgIngestUrl)) {
-    Serial.println("AWS-push: begin() feila");
-    return;
-  }
+  if (!http.begin(client, url)) return -1000;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Api-Key", cfgIngestKey);
   http.setTimeout(8000);
+  int code = http.POST(body);
+  http.end();
+  return code;
+}
 
+// Sender nivået til éi adresse. https:// går over TLS utan sertifikatkontroll
+// (hobby/privat, same som Homey-webhooken), http:// går som før.
+int pushTo(const String& url, float level) {
+  if (url.length() == 0 || cfgIngestKey.length() == 0) return 0;
   char lvl[16];
   dtostrf(level, 0, 1, lvl);                  // liter med 1 desimal
   String body = String("{\"values\":{\"v5\":") + lvl + "}}";
-  int code = http.POST(body);
-  Serial.printf("AWS-push: HTTP %d %s\n", code, body.c_str());
-  http.end();
+  int code;
+  if (url.startsWith("https://")) {
+    WiFiClientSecure client;
+    client.setInsecure();
+    code = postIngest(client, url, body);
+  } else {
+    WiFiClient client;
+    code = postIngest(client, url, body);
+  }
+  Serial.printf("Push %s: HTTP %d %s\n", url.c_str(), code, body.c_str());
+  return code;
+}
+
+void pushToAws(float level) {
+  if (cfgIngestKey.length() == 0) return;
+  const bool gammalErNy = (cfgIngestUrl == INGEST_URL_NY);
+  if (cfgIngestUrl.length() > 0 && !gammalErNy && gammalFeil < GAMMAL_FEIL_GRENSE) {
+    int code = pushTo(cfgIngestUrl, level);
+    gammalFeil = (code >= 200 && code < 300) ? 0 : gammalFeil + 1;
+    if (gammalFeil == GAMMAL_FEIL_GRENSE) Serial.println("Gammalt mottak svarar ikkje - gir opp til neste omstart");
+  }
+  // Tryggingsnett: vent NY_PUSH_VENT_MS etter oppstart før første sending til det nye
+  // mottaket. Skulle HTTPS-sendinga få eininga til å starte på nytt, er ho då alltid
+  // oppe lenge nok til at OTA (Blynk-knappen eller lokalnettet) kan leggje inn ei retting.
+  if (millis() >= NY_PUSH_VENT_MS) pushTo(INGEST_URL_NY, level);
 }
